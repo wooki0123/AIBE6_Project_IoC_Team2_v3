@@ -36,28 +36,53 @@ public class ApplicationContext {
                     beans.put(toBeanName(beanClass), constructor.newInstance());
                 }
             }
-            for (Class<?> beanClass : classes) {
-                if (beanClass.isInterface() || beanClass.isAnnotation()) continue;
-                Constructor<?> constructor = beanClass.getDeclaredConstructors()[0];
-                if (constructor.getParameterTypes().length > 0) {
-                    Object[] params = new Object[constructor.getParameterTypes().length];
-                    for (int i = 0; i < params.length; i++) {
-                        params[i] = beans.get(toBeanName(constructor.getParameterTypes()[i]));
+            // classes.size()만큼 반복해 모든 빈이 등록될 때까지 순회
+            for (int pass = 0; pass < classes.size(); pass++) {
+                for (Class<?> beanClass : classes) {
+                    if (beanClass.isInterface() || beanClass.isAnnotation()) continue;
+                    // 이미 등록된 빈은 건너뜀
+                    if (beans.containsKey(toBeanName(beanClass))) continue;
+                    Constructor<?> constructor = beanClass.getDeclaredConstructors()[0];
+                    if (constructor.getParameterTypes().length > 0) {
+                        Object[] params = new Object[constructor.getParameterTypes().length];
+                        for (int i = 0; i < params.length; i++) {
+                            params[i] = beans.get(toBeanName(constructor.getParameterTypes()[i]));
+                        }
+                        // 의존 빈이 아직 등록되지 않은 경우 이번 pass에서 건너뜀
+                        if (params[0] != null) {
+                            beans.put(toBeanName(beanClass), constructor.newInstance(params));
+                        }
                     }
-                    beans.put(toBeanName(beanClass), constructor.newInstance(params));
                 }
             }
-            // @Bean 이 있는 메서드 순회
+
             for (Method method : methods) {
-                // 해당 메서드가 있는 클래스 저장
                 Class<?> methodClass = method.getDeclaringClass();
-                // 저장된 클래스의 생성자 저장
                 Constructor<?> constructor = methodClass.getDeclaredConstructors()[0];
-                // 해당 생성자의 인스턴스 생성
                 Object instance = constructor.newInstance();
-                // 파라미터가 없는 경우에 의존관계가 없는 빈 생성
                 if (method.getParameterTypes().length == 0) {
                     beans.put(method.getName(), method.invoke(instance));
+                }
+            }
+
+            // 의존관계가 있는 @Bean 메서드 처리
+            for (Method method : methods) {
+                Class<?> methodClass = method.getDeclaringClass();
+                Constructor<?> constructor = methodClass.getDeclaredConstructors()[0];
+                Object instance = constructor.newInstance();
+                if (method.getParameterTypes().length > 0) {
+                    Object[] params = new Object[method.getParameterTypes().length];
+                    for (int i = 0; i < params.length; i++) {
+                        Class<?> paramType = method.getParameterTypes()[i];
+                        // 파라미터 이름 대신 타입으로 이미 등록된 빈을 찾아 주입
+                        for (Object bean : beans.values()) {
+                            if (paramType.isInstance(bean)) {
+                                params[i] = bean;
+                                break;
+                            }
+                        }
+                    }
+                    beans.put(method.getName(), method.invoke(instance, params));
                 }
             }
 
